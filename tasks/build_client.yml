@@ -1,0 +1,78 @@
+# v1.2: the client requires Qt > 6.8 and CMake >= 3.28 (C++23). Debian 12 ships
+# Qt 6.4 / CMake 3.25 in apt, so Qt is installed with aqtinstall and a modern
+# CMake via pip, mirroring the official AdaptixC2 Dockerfile.
+- name: Install client build dependencies
+  ansible.builtin.apt:
+    name:
+      - build-essential
+      - libssl-dev
+      - libgl1-mesa-dev
+      - libegl1-mesa-dev
+      - libxkbcommon-dev
+      - libxkbcommon-x11-0
+      - libxcb-cursor0
+      - libxcb-icccm4
+      - libxcb-image0
+      - libxcb-keysyms1
+      - libxcb-randr0
+      - libxcb-render-util0
+      - libxcb-shape0
+      - libxcb-xfixes0
+      - libxcb-xinerama0
+      - libxcb-xkb1
+      - libfontconfig1-dev
+      - libfreetype6-dev
+      - libdbus-1-dev
+      - python3-venv
+      - python3-pip
+    update_cache: true
+  become: true
+
+- name: Create a venv for aqtinstall and a modern CMake
+  ansible.builtin.command:
+    cmd: python3 -m venv /opt/adaptix-build-tools
+    creates: /opt/adaptix-build-tools/bin/activate
+  become: true
+
+- name: Install aqtinstall and CMake into the venv
+  ansible.builtin.pip:
+    name:
+      - aqtinstall
+      - cmake>=3.31
+    virtualenv: /opt/adaptix-build-tools
+  become: true
+
+- name: Install Qt {{ ludus_adaptix_c2_qt_version }} with aqtinstall
+  ansible.builtin.command:
+    cmd: >-
+      /opt/adaptix-build-tools/bin/aqt install-qt linux desktop
+      {{ ludus_adaptix_c2_qt_version }} linux_gcc_64
+      -m qtwebsockets qtnetworkauth -O /opt/qt
+    creates: /opt/qt/{{ ludus_adaptix_c2_qt_version }}/gcc_64/lib/cmake/Qt6/Qt6Config.cmake
+  become: true
+
+- name: Build client
+  ansible.builtin.command:
+    cmd: make client
+    chdir: /opt/adaptix
+    creates: /opt/adaptix/dist/AdaptixClient
+  environment:
+    PATH: "/opt/adaptix-build-tools/bin:{{ ansible_env.PATH }}"
+    CMAKE_PREFIX_PATH: "/opt/qt/{{ ludus_adaptix_c2_qt_version }}/gcc_64"
+    LD_LIBRARY_PATH: "/opt/qt/{{ ludus_adaptix_c2_qt_version }}/gcc_64/lib"
+  become: true
+
+# The binary links against the aqt-installed Qt under /opt/qt, so it needs a
+# wrapper that sets the library/plugin paths instead of a bare symlink.
+- name: Create the adaptixclient wrapper
+  ansible.builtin.template:
+    src: adaptixclient.j2
+    dest: /usr/local/bin/adaptixclient
+    mode: '0755'
+  become: true
+
+# v1.2: Extension-Kit no longer ships per-extension JSON manifests for the
+# client's Extensions table. It is now AxScript based (extension-kit.axs) and
+# is loaded by the SERVER via the profile's axscripts list, so the Extension-Kit
+# clone/build and the lightdm auto-login + storage.db import dance that used to
+# live here have been removed (see build_server.yml).

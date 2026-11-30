@@ -1,0 +1,217 @@
+- name: Install the server dependencies
+  ansible.builtin.package:
+    name:
+      - build-essential # Required since the server uses go-sqlite3 which is a C library
+      - python3 # Extension-Kit SAL-BOF downloads a driver list at build time
+  become: true
+
+- name: Check for Go
+  ansible.builtin.command:
+    cmd: go version
+  register: go_version
+  ignore_errors: true
+
+- name: Download Go
+  ansible.builtin.get_url:
+    url: https://go.dev/dl/go{{ ludus_adaptix_c2_go_version }}.linux-amd64.tar.gz
+    dest: /tmp/go{{ ludus_adaptix_c2_go_version }}.linux-amd64.tar.gz
+    mode: '0644'
+  become: true
+  when: go_version.rc != 0 or ludus_adaptix_c2_go_version not in go_version.stdout
+
+- name: Extract Go
+  ansible.builtin.unarchive:
+    src: /tmp/go{{ ludus_adaptix_c2_go_version }}.linux-amd64.tar.gz
+    dest: /usr/local
+    remote_src: true
+  become: true
+  when: go_version.rc != 0 or ludus_adaptix_c2_go_version not in go_version.stdout
+
+- name: Create symbolic link for Go binary
+  ansible.builtin.file:
+    src: /usr/local/go/bin/go
+    dest: /usr/local/bin/go
+    state: link
+  become: true
+  when: go_version.rc != 0 or ludus_adaptix_c2_go_version not in go_version.stdout
+
+# v1.2: optional patched Go toolchain used at runtime to build Windows 7 gopher agents
+- name: Clone the go-win7 toolchain
+  ansible.builtin.git:
+    repo: https://github.com/Adaptix-Framework/go-win7
+    dest: /usr/lib/go-win7
+    version: HEAD
+    force: true
+  become: true
+  when: ludus_adaptix_c2_install_go_win7 | default(true) | bool
+
+- name: Link go-win7 runtime headers into pkg/include (as the upstream Dockerfile does)
+  ansible.builtin.shell:
+    cmd: |
+      mkdir -p /usr/lib/go-win7/pkg/include
+      cd /usr/lib/go-win7/src/runtime
+      for f in *.h; do ln -sf "/usr/lib/go-win7/src/runtime/$f" "/usr/lib/go-win7/pkg/include/$f"; done
+      touch /usr/lib/go-win7/.headers-linked
+    creates: /usr/lib/go-win7/.headers-linked
+  become: true
+  when: ludus_adaptix_c2_install_go_win7 | default(true) | bool
+
+- name: Build the server
+  ansible.builtin.command:
+    cmd: make server
+    chdir: /opt/adaptix
+    creates: /opt/adaptix/dist/adaptixserver
+  become: true
+
+- name: Build the extenders
+  ansible.builtin.command:
+    cmd: make extenders
+    chdir: /opt/adaptix
+    creates: /opt/adaptix/dist/extenders
+  become: true
+
+- name: Link server binary to /usr/local/bin/adaptixserver
+  ansible.builtin.file:
+    src: /opt/adaptix/dist/adaptixserver
+    dest: /usr/local/bin/adaptixserver
+    state: link
+  become: true
+
+## These tasks require python cryptography >= 1.2.3, so we'll just use openssl on the command line
+# - name: Generate a self-signed certificate and key for the server
+#   community.crypto.openssl_privatekey:
+#     path: /opt/adaptix/server.rsa.key
+#     type: RSA
+#     size: 4096
+#     state: present
+#   become: true
+#   when: ludus_adaptix_c2_generate_certificate
+
+# - name: Create certificate signing request (CSR) for self-signed certificate
+#   community.crypto.openssl_csr_pipe:
+#     privatekey_path: /opt/adaptix/server.rsa.key
+#     common_name: "{{ ludus_adaptix_c2_common_name }}"
+#     organization_name: "{{ ludus_adaptix_c2_organization_name }}"
+#     subject_alt_name:
+#       "{{ ludus_adaptix_c2_subject_alt_name_array }}"
+#   register: csr
+#   become: true
+#   when: ludus_adaptix_c2_generate_certificate
+
+# - name: Create self-signed certificate from CSR
+#   community.crypto.x509_certificate:
+#     path: /opt/adaptix/server.rsa.crt
+#     csr_content: "{{ csr.csr }}"
+#     privatekey_path: /opt/adaptix/server.rsa.key
+#     provider: selfsigned
+#   become: true
+#   when: ludus_adaptix_c2_generate_certificate
+
+- name: Generate a self-signed certificate and key for the server
+  ansible.builtin.command:
+    cmd: |
+      openssl req -x509 -newkey rsa:4096 -sha256 -days 3650 -nodes
+      -keyout /opt/adaptix/server.rsa.key -out /opt/adaptix/server.rsa.crt
+      -subj "/CN={{ ludus_adaptix_c2_common_name }}/O={{ ludus_adaptix_c2_organization_name }}"
+      -addext "subjectAltName={{ ludus_adaptix_c2_subject_alt_name_array }}"
+    chdir: /opt/adaptix
+    creates: /opt/adaptix/server.rsa.crt
+  become: true
+  when: ludus_adaptix_c2_generate_certificate is defined and ludus_adaptix_c2_generate_certificate
+
+# v1.2: Extension-Kit is AxScript based and loaded by the SERVER via the profile's
+# axscripts list, so it must be cloned and built on the server host (not the client).
+- name: Clone Extension-Kit
+  ansible.builtin.git:
+    repo: https://github.com/Adaptix-Framework/Extension-Kit.git
+    dest: /opt/adaptix/Extension-Kit
+    version: main
+    single_branch: true
+    force: true
+  become: true
+
+- name: Build the Extension-Kit BOFs
+  ansible.builtin.command:
+    cmd: make
+    chdir: /opt/adaptix/Extension-Kit
+  become: true
+
+- name: Create the profile file for the server from template
+  ansible.builtin.template:
+    src: default-profile.yaml.j2
+    dest: /opt/adaptix/profile.yaml
+    mode: '0644'
+  become: true
+  when:
+    - ludus_adaptix_c2_profile_url is not defined or ludus_adaptix_c2_profile_url is none
+    - ludus_adaptix_c2_profile_raw is not defined or ludus_adaptix_c2_profile_raw is none
+
+- name: Download the profile file for the server from URL
+  ansible.builtin.get_url:
+    url: "{{ ludus_adaptix_c2_profile_url }}"
+    dest: /opt/adaptix/profile.yaml
+    mode: '0644'
+  become: true
+  when:
+    - ludus_adaptix_c2_profile_url is defined and ludus_adaptix_c2_profile_url is not none
+    - ludus_adaptix_c2_profile_raw is not defined or ludus_adaptix_c2_profile_raw is none
+
+- name: Create the profile file for the server from raw data
+  ansible.builtin.copy:
+    content: "{{ ludus_adaptix_c2_profile_raw }}"
+    dest: /opt/adaptix/profile.yaml
+    mode: '0644'
+  become: true
+  when:
+    - ludus_adaptix_c2_profile_url is not defined or ludus_adaptix_c2_profile_url is none
+    - ludus_adaptix_c2_profile_raw is defined and ludus_adaptix_c2_profile_raw is not none
+
+- name: Create the 404 page for the server
+  ansible.builtin.template:
+    src: 404page.html.j2
+    dest: /opt/adaptix/404page.html
+    mode: '0644'
+  become: true
+
+- name: Create a service file for the server
+  ansible.builtin.template:
+    src: adaptix-c2.service.j2
+    dest: /etc/systemd/system/adaptix-c2.service
+    mode: '0644'
+  become: true
+
+- name: Create a user for the server
+  ansible.builtin.user:
+    name: adaptix
+    home: /home/adaptix
+    shell: /bin/bash
+    create_home: true
+  become: true
+
+- name: Chown the server directory to the adaptix user
+  ansible.builtin.file:
+    path: /opt/adaptix
+    owner: adaptix
+    group: adaptix
+    recurse: true
+  become: true
+
+- name: Enable and start the server service
+  ansible.builtin.systemd:
+    name: adaptix-c2
+    state: started
+    enabled: true
+  become: true
+
+# make extenders pre-builds the agents as root, but the server builds agents at
+# runtime as the adaptix user. Warm adaptix's Go cache with the v1.2 src_gopher
+# Makefile (new path: extenders/gopher_agent, was extenders/agent_gopher).
+- name: Warm the adaptix user's Go build cache to prevent JWT timeouts on the first agent build
+  ansible.builtin.shell:
+    cmd: su - adaptix -c 'cd /opt/adaptix/dist/extenders/gopher_agent/src_gopher && make'
+  become: true
+
+- name: Inform the user that the Adaptix C2 Server is up and running
+  ansible.builtin.debug:
+    msg: |
+      Adaptix C2 Server is up and running. Access it on {{ ansible_host }} with password: {{ ludus_adaptix_c2_password }}

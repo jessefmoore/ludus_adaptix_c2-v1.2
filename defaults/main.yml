@@ -1,0 +1,25 @@
+---
+# AdaptixC2 v1.2 tag (2026-03-04). Upstream publishes git tags, not GitHub releases.
+ludus_adaptix_c2_version: 2c1484626f19c65988121de653f4eac51f390b42 # v1.2 2026-03-04
+ludus_adaptix_c2_install_server: false
+ludus_adaptix_c2_install_client: false
+# Custom profile overrides - must now be YAML (v1.2 schema), not JSON
+ludus_adaptix_c2_profile_url:
+ludus_adaptix_c2_profile_raw:
+ludus_adaptix_c2_server_args:
+# v1.2 requires Go 1.25.4 (go.mod + GOEXPERIMENT=jsonv2,greenteagc in the Makefile).
+# The server and all extender plugins must be built with the same Go version.
+ludus_adaptix_c2_go_version: 1.25.4
+# Patched Go toolchain used at runtime to build Windows 7 gopher agents (optional)
+ludus_adaptix_c2_install_go_win7: true
+# Qt installed via aqtinstall for the GUI client. Upstream requires Qt > 6.8,
+# which Debian 12 (Qt 6.4) and Ubuntu 24.04 (Qt 6.4) do not ship in apt.
+ludus_adaptix_c2_qt_version: 6.9.2
+# All options below are for the Adaptix GUI clients to connect to the server, not a c2 agent
+ludus_adaptix_c2_port: 4321
+ludus_adaptix_c2_endpoint: /endpoint
+ludus_adaptix_c2_password: pass
+ludus_adaptix_c2_generate_certificate: true
+ludus_adaptix_c2_common_name: localhost
+ludus_adaptix_c2_organization_name: Adaptix C2
+ludus_adaptix_c2_subject_alt_name_array: "DNS:localhost,DNS:127.0.0.1,DNS:::1"

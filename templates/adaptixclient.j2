@@ -1,0 +1,5 @@
+#!/bin/sh
+# Qt {{ ludus_adaptix_c2_qt_version }} is installed under /opt/qt by aqtinstall
+export LD_LIBRARY_PATH="/opt/qt/{{ ludus_adaptix_c2_qt_version }}/gcc_64/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export QT_PLUGIN_PATH="/opt/qt/{{ ludus_adaptix_c2_qt_version }}/gcc_64/plugins"
+exec /opt/adaptix/dist/AdaptixClient "$@"
