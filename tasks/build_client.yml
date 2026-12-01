@@ -7,7 +7,13 @@
 - name: Update apt cache before installing client dependencies
   ansible.builtin.apt:
     update_cache: true
+    force_apt_get: true
+    lock_timeout: 300
   become: true
+  register: apt_update_client
+  retries: 3
+  delay: 10
+  until: apt_update_client is succeeded
 
 - name: Install client build dependencies
   ansible.builtin.apt:
