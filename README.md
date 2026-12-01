@@ -47,13 +47,13 @@ None.
 ```yaml
 - hosts: adaptix_server_host
   roles:
-    - badsectorlabs.ludus_adaptix_c2
+    - ludus_adaptix_c2
   vars:
     ludus_adaptix_c2_install_server: true
 
 - hosts: adaptix_client_host
   roles:
-    - badsectorlabs.ludus_adaptix_c2
+    - ludus_adaptix_c2
   vars:
     ludus_adaptix_c2_install_client: true    
 ```
