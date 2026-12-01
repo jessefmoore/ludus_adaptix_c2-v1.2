@@ -5,6 +5,19 @@ An Ansible Role that installs [Adaptix Framework](https://adaptix-framework.gitb
 ![Adaptix Framework](docs/adaptix.png)
 
 ## Usage
+Git clone this repo then
+
+Ensure you are the correct user in LUDUS_API_KEY
+
+`ludus user apikey -u STFTEST1`
+
+Add local role:
+
+`ludus ansible role add -d ./ludus_adaptix_c2 -r STFTEST1`
+
+Deploy
+
+`ludus range deploy -r STFTEST1`
 
 By default the server listens on port `4321` and endpoint `/endpoint` with password `pass`. Any username is accepted. You can change these with role variables, see below.
 
