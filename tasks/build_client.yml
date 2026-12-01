@@ -130,6 +130,20 @@
     state: restarted
   when: lightdm_stat.stat.exists and not adaptix_db_stat.stat.exists
 
+# The client creates this table itself on first launch, but the GUI-launch
+# step above is skipped when storage.db already exists (e.g. an empty file
+# left behind by an earlier run). Create the table ourselves using the exact
+# schema from AdaptixClient Storage.cpp so the import always works.
+- name: Ensure the client Extensions table exists
+  ansible.builtin.shell: |
+    mkdir -p /home/{{ ansible_user }}/.adaptix
+    sqlite3 /home/{{ ansible_user }}/.adaptix/storage.db "CREATE TABLE IF NOT EXISTS Extensions ( filepath TEXT UNIQUE PRIMARY KEY, enabled BOOLEAN );"
+  args:
+    executable: /bin/bash
+  become: true
+  become_user: "{{ ansible_user }}"
+  when: lightdm_stat.stat.exists
+
 # Since v1.2 Extension-Kit ships AxScript (.axs) files instead of JSON.
 # The category entry scripts live at depth 2 (e.g. AD-BOF/ad.axs); the
 # per-BOF scripts they load are deeper and must not be imported separately.
