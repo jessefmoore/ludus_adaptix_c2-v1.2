@@ -3,7 +3,7 @@
 # indexes, and Kali's rolling mirror deletes old .debs, so installing from a
 # stale cache fails with 404 Not Found. This task blocks until apt-get update
 # completes; nothing below installs anything until it succeeds.
-- name: Update apt cache (must complete before any install)
+- name: Update apt cache FIRST - role v1.2.1 (must complete before any install)
   ansible.builtin.apt:
     update_cache: true
     force_apt_get: true
