@@ -1,13 +1,13 @@
 # AdaptixC2 v1.2 profile - YAML replaced JSON in v1.0.
-# All paths are absolute so they resolve regardless of the working directory.
+# Paths are absolute and point into dist/, where build_server.yml writes them.
 Teamserver:
   interface: "0.0.0.0"
   port: {{ ludus_adaptix_c2_port }}
   endpoint: "{{ ludus_adaptix_c2_endpoint }}"
   password: "{{ ludus_adaptix_c2_password }}"
   only_password: true
-  cert: "/opt/adaptix/server.rsa.crt"
-  key: "/opt/adaptix/server.rsa.key"
+  cert: "/opt/adaptix/dist/server.rsa.crt"
+  key: "/opt/adaptix/dist/server.rsa.key"
   extenders:
     - "/opt/adaptix/dist/extenders/beacon_listener_http/config.yaml"
     - "/opt/adaptix/dist/extenders/beacon_listener_smb/config.yaml"
@@ -28,4 +28,4 @@ HttpServer:
       Content-Type: "text/html; charset=UTF-8"
       Server: "AdaptixC2"
       Adaptix-Version: "v1.2"
-    page: "/opt/adaptix/404page.html"
+    page: "/opt/adaptix/dist/404page.html"
