@@ -71,7 +71,7 @@ ludus:
     cpus: 2
     linux: true
     roles:
-      - badsectorlabs.ludus_adaptix_c2
+      - ludus_adaptix_c2
     role_vars:
       ludus_adaptix_c2_install_server: true
 
@@ -84,7 +84,7 @@ ludus:
     cpus: 2
     linux: true
     roles:
-      - badsectorlabs.ludus_adaptix_c2
+      - ludus_adaptix_c2
     role_vars:
       ludus_adaptix_c2_install_client: true
 ```
