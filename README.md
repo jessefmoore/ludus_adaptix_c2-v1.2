@@ -2,7 +2,8 @@
 
 An Ansible Role that installs [Adaptix Framework](https://adaptix-framework.gitbook.io/adaptix-framework) server and/or client and all [Extensions](https://github.com/Adaptix-Framework/Extension-Kit) on a Debian based Linux host.
 
-![Adaptix Framework](docs/adaptix.png)
+<img width="1253" height="784" alt="image" src="https://github.com/user-attachments/assets/34aa3000-3442-4771-ba0e-bec48f8e6f23" />
+
 
 ## Usage
 Git clone this repo then
