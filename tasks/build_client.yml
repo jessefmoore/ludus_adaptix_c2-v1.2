@@ -1,54 +1,32 @@
-# v1.2: the client requires Qt > 6.8 and CMake >= 3.28 (C++23). Debian 12 ships
-# Qt 6.4 / CMake 3.25 in apt, so Qt is installed with aqtinstall and a modern
-# CMake via pip, mirroring the official AdaptixC2 Dockerfile.
-- name: Install client build dependencies
+---
+# Fresh Kali/Debian images ship with stale (or empty) apt indexes, and
+# installing the Qt6 client dependencies without refreshing them first
+# fails with "Unable to locate package" / 404 errors from the mirrors.
+# AdaptixC2's own pre_install_linux_all.sh runs `apt update` before
+# `apt install` for exactly this reason - do the same here.
+- name: Update apt cache before installing client dependencies
   ansible.builtin.apt:
-    name:
-      - build-essential
-      - libssl-dev
-      - libgl1-mesa-dev
-      - libegl1-mesa-dev
-      - libxkbcommon-dev
-      - libxkbcommon-x11-0
-      - libxcb-cursor0
-      - libxcb-icccm4
-      - libxcb-image0
-      - libxcb-keysyms1
-      - libxcb-randr0
-      - libxcb-render-util0
-      - libxcb-shape0
-      - libxcb-xfixes0
-      - libxcb-xinerama0
-      - libxcb-xkb1
-      - libfontconfig1-dev
-      - libfreetype6-dev
-      - libdbus-1-dev
-      - python3-venv
-      - python3-pip
     update_cache: true
   become: true
 
-- name: Create a venv for aqtinstall and a modern CMake
-  ansible.builtin.command:
-    cmd: python3 -m venv /opt/adaptix-build-tools
-    creates: /opt/adaptix-build-tools/bin/activate
-  become: true
-
-- name: Install aqtinstall and CMake into the venv
-  ansible.builtin.pip:
+- name: Install client build dependencies
+  ansible.builtin.apt:
     name:
-      - aqtinstall
-      - cmake>=3.31
-    virtualenv: /opt/adaptix-build-tools
-  become: true
-
-- name: Install Qt {{ ludus_adaptix_c2_qt_version }} with aqtinstall
-  ansible.builtin.command:
-    cmd: >-
-      /opt/adaptix-build-tools/bin/aqt install-qt linux desktop
-      {{ ludus_adaptix_c2_qt_version }} linux_gcc_64
-      -m qtwebsockets qtnetworkauth -O /opt/qt
-    creates: /opt/qt/{{ ludus_adaptix_c2_qt_version }}/gcc_64/lib/cmake/Qt6/Qt6Config.cmake
+      - build-essential        # pulls gcc, g++ and make
+      - cmake
+      - mingw-w64              # Extension-Kit BOFs are cross-compiled for Windows
+      - g++-mingw-w64
+      - libssl-dev
+      - qt6-base-dev
+      - qt6-base-private-dev   # required since AdaptixC2 v1.2
+      - libxkbcommon-dev       # required since AdaptixC2 v1.2
+      - qt6-websockets-dev
+      - qt6-declarative-dev    # required since AdaptixC2 v1.2
+      - qt6-svg-dev            # required since AdaptixC2 v1.2
+      - sqlite3
+    state: present
+    update_cache: true
+    cache_valid_time: 3600     # skips the re-update if the task above just ran
   become: true
 
 - name: Build client
@@ -56,23 +34,114 @@
     cmd: make client
     chdir: /opt/adaptix
     creates: /opt/adaptix/dist/AdaptixClient
-  environment:
-    PATH: "/opt/adaptix-build-tools/bin:{{ ansible_env.PATH }}"
-    CMAKE_PREFIX_PATH: "/opt/qt/{{ ludus_adaptix_c2_qt_version }}/gcc_64"
-    LD_LIBRARY_PATH: "/opt/qt/{{ ludus_adaptix_c2_qt_version }}/gcc_64/lib"
   become: true
 
-# The binary links against the aqt-installed Qt under /opt/qt, so it needs a
-# wrapper that sets the library/plugin paths instead of a bare symlink.
-- name: Create the adaptixclient wrapper
+- name: Link client binary to /usr/local/bin/adaptixclient
+  ansible.builtin.file:
+    src: /opt/adaptix/dist/AdaptixClient
+    dest: /usr/local/bin/adaptixclient
+    state: link
+  become: true
+
+- name: Create a desktop entry for the Adaptix client
   ansible.builtin.template:
     src: adaptixclient.j2
-    dest: /usr/local/bin/adaptixclient
-    mode: '0755'
+    dest: /usr/share/applications/adaptixclient.desktop
+    mode: '0644'
   become: true
 
-# v1.2: Extension-Kit no longer ships per-extension JSON manifests for the
-# client's Extensions table. It is now AxScript based (extension-kit.axs) and
-# is loaded by the SERVER via the profile's axscripts list, so the Extension-Kit
-# clone/build and the lightdm auto-login + storage.db import dance that used to
-# live here have been removed (see build_server.yml).
+- name: Clone Extension-Kit
+  ansible.builtin.git:
+    repo: https://github.com/Adaptix-Framework/Extension-Kit.git
+    dest: /opt/adaptix/Extension-Kit
+    version: main
+    single_branch: true
+    force: true
+
+- name: Check for lightdm config
+  become: true
+  ansible.builtin.stat:
+    path: /etc/lightdm/lightdm.conf
+  register: lightdm_stat
+
+- name: Check for adaptix.db
+  ansible.builtin.stat:
+    path: /home/{{ ansible_user }}/.adaptix/storage.db
+  register: adaptix_db_stat
+
+- name: Enable auto-login
+  ansible.builtin.lineinfile:
+    path: /etc/lightdm/lightdm.conf
+    line: "autologin-user={{ ansible_user }}"
+    insertafter: '^\[Seat\:\*\]$'
+    firstmatch: true
+    state: present
+  become: true
+  when: lightdm_stat.stat.exists and not adaptix_db_stat.stat.exists
+
+- name: Restart service lightdm to auto-login
+  ansible.builtin.service:
+    name: lightdm
+    state: restarted
+  become: true
+  when: lightdm_stat.stat.exists and not adaptix_db_stat.stat.exists
+
+- name: Sleep for 8 seconds to allow login to finish
+  ansible.builtin.pause:
+    seconds: 8
+
+- name: Start the Adaptix Client once to create the database
+  ansible.builtin.command: adaptixclient
+  args:
+    chdir: /home/{{ ansible_user }}
+  environment:
+    DISPLAY: ":0.0"
+    QT_QPA_PLATFORM: "offscreen"
+    HOME: "/home/{{ ansible_user }}"
+    USER: "{{ ansible_user }}"
+    LOGNAME: "{{ ansible_user }}"
+    QT_QPA_PLATFORMTHEME: qt5ct
+    QT_AUTO_SCREEN_SCALE_FACTOR: "0"
+  timeout: 5 # Kills the client after 5 seconds, we just need it to create the database
+  register: adaptix_client_result
+  become: true
+  become_user: "{{ ansible_user }}"
+  ignore_errors: true # We're going to fail with a timeout, but that's fine
+  when: lightdm_stat.stat.exists and not adaptix_db_stat.stat.exists
+
+- name: Disable auto-login
+  ansible.builtin.lineinfile:
+    path: /etc/lightdm/lightdm.conf
+    line: 'autologin-user={{ ansible_user }}'
+    state: absent
+  become: true
+  when: lightdm_stat.stat.exists and not adaptix_db_stat.stat.exists
+
+- name: Restart service lightdm to disable auto-login
+  become: true
+  ansible.builtin.service:
+    name: lightdm
+    state: restarted
+  when: lightdm_stat.stat.exists and not adaptix_db_stat.stat.exists
+
+# Since v1.2 Extension-Kit ships AxScript (.axs) files instead of JSON.
+# The category entry scripts live at depth 2 (e.g. AD-BOF/ad.axs); the
+# per-BOF scripts they load are deeper and must not be imported separately.
+- name: Import Extension-Kit items into the client
+  ansible.builtin.shell: |
+    find . -mindepth 2 -maxdepth 2 -name '*.axs' -type f | while read -r axs_file; do
+      sqlite3 /home/{{ ansible_user }}/.adaptix/storage.db "INSERT OR IGNORE INTO Extensions (filepath, enabled) VALUES ('$(realpath "$axs_file")', 1);"
+    done
+  args:
+    executable: /bin/bash
+    chdir: /opt/adaptix/Extension-Kit
+  become: true
+  become_user: "{{ ansible_user }}"
+  when: lightdm_stat.stat.exists
+
+# Extension-Kit now has a top-level Makefile that builds every BOF directory
+- name: Build all the Extension-Kit items
+  ansible.builtin.command:
+    cmd: make
+    chdir: /opt/adaptix/Extension-Kit
+  become: true
