@@ -2,7 +2,7 @@ dependencies: []
 
 galaxy_info:
   role_name: ludus_adaptix_c2
-  author: Jesse
+  author: Jesse Moore (jessefmoore)
   description: An Ansible Role that installs Adaptix C2 on Debian based Linux systems
   company: NA
   license: GPLv3
@@ -11,17 +11,15 @@ galaxy_info:
     - name: Debian
       versions:
         - bookworm
+        - trixie
     - name: Ubuntu
       versions:
         - noble
-    - name: Kali
-      versions:
-        - all
   galaxy_tags:
     - ludus
     - adaptix
     - c2
-    - c2-server
+    - c2_server
     - redteam
 
 collections: []
