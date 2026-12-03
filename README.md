@@ -7,6 +7,7 @@ An Ansible Role that installs [Adaptix Framework](https://adaptix-framework.gitb
 
 ## Usage
 Install on your Ludus with Ansible Galaxy
+
 `ludus ansible role add jessefmoore.ludus_adaptix_c2 -r RANGE_NAME_HERE --force`
 
 
